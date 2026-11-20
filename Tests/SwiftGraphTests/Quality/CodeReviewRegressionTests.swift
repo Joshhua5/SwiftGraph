@@ -3,6 +3,7 @@ import Foundation
 import SwiftGraphUI
 import Testing
 
+@testable import GraphLayoutGallery
 @testable import SwiftGraph
 
 @Suite struct CodeReviewRegressionTests {
@@ -222,5 +223,98 @@ import Testing
         #expect(viewport.zoom == 1.5)
         viewport.zoomIn(factor: .nan)
         #expect(viewport.zoom == 1.5)
+    }
+
+    // MARK: Concurrency and recursion (C1, C2, C4, C8)
+
+    private static func makePair() -> LayoutGraph {
+        let graph = LayoutGraph()
+        let a = LayoutNode(id: "A", width: 40, height: 20)
+        let b = LayoutNode(id: "B", width: 40, height: 20)
+        graph.addNode(a)
+        graph.addNode(b)
+        graph.addEdge(LayoutEdge(source: a, target: b))
+        return graph
+    }
+
+    private static func tinyExample(_ id: String) -> GraphExample {
+        GraphExample(
+            id: id,
+            title: id,
+            category: "Tests",
+            summary: "",
+            makeGraph: { makePair() },
+            configure: { builder, _ in builder.useCircular() }
+        )
+    }
+
+    /// C1: the preview renderers block the main thread while the layout runs. The layout must not need the
+    /// main actor, or it waits for the blocked thread until the timeout and the preview gets no snapshot.
+    @MainActor @Test func synchronousPreviewRenderDoesNotDeadlockOnMainActor() throws {
+        let single = Self.tinyExample("single").renderSynchronously(timeout: 3)
+        let snapshot = try single.get()
+        #expect(snapshot.nodes.count == 2)
+
+        let examples = [Self.tinyExample("first"), Self.tinyExample("second")]
+        let all = GraphExample.renderAllSynchronously(examples, timeout: 3)
+        #expect(Set(all.keys) == ["first", "second"])
+        for result in all.values { #expect(throws: Never.self) { try result.get() } }
+    }
+
+    /// C1: a progress handler must not make the layout wait for the main actor either.
+    @MainActor @Test func snapshotRenderWithProgressHandlerCompletesWhileMainActorIsBlocked() {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            _ = try? await GraphSnapshot.render(
+                makeGraph: { Self.makePair() },
+                configure: { builder, _ in builder.useCircular() },
+                onProgress: { _ in }
+            )
+            done.signal()
+        }
+        #expect(done.wait(timeout: .now() + 3) == .success)
+    }
+
+    /// C2: a cancelled render must throw rather than return a snapshot of a graph whose layout was abandoned.
+    @Test func cancelledSnapshotRenderThrowsCancellationError() async {
+        let task = Task {
+            try await GraphSnapshot.render(
+                makeGraph: {
+                    // Hold the render until the test has cancelled it, so the outcome does not race.
+                    let deadline = Date().addingTimeInterval(5)
+                    while !Task.isCancelled, Date() < deadline { usleep(1_000) }
+                    return Self.makePair()
+                },
+                configure: { builder, _ in builder.useCircular().useHierarchical() }
+            )
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+    }
+
+    /// C4: `layoutProgress()` runs the pipeline in a detached task, which would drop the caller's profiler.
+    @Test func layoutProgressForwardsStageProfilerToDetachedLayout() async throws {
+        let graph = Self.makePair()
+        let builder = LayoutBuilder.create(graph)
+            .useCircular()
+            .stage("Profiled circular")
+        let (_, stages) = try await withLayoutStageProfiling {
+            for try await _ in builder.layoutProgress() {}
+        }
+        #expect(stages.contains { $0.path.first == "Profiled circular" })
+    }
+
+    /// C8: cycle classification walked the graph recursively, so a long chain overflowed the stack.
+    @Test func directedPrepareHandlesLongChainWithoutRecursion() throws {
+        let count = 50_000
+        let graph = LayoutGraph()
+        let nodes = (0..<count).map { LayoutNode(id: String(format: "n%06d", $0), width: 10, height: 10) }
+        for node in nodes { graph.addNode(node) }
+        for i in 1..<count { graph.addEdge(LayoutEdge(source: nodes[i - 1], target: nodes[i])) }
+        // Close the chain into a cycle so the walk must find and classify a feedback edge at full depth.
+        graph.addEdge(LayoutEdge(source: nodes[count - 1], target: nodes[0]))
+
+        let plan = try DirectedLayoutOperation().prepare(graph)
+        #expect(plan != nil)
     }
 }

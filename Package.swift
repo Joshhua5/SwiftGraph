@@ -65,7 +65,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SwiftGraphTests",
-            dependencies: ["SwiftGraph", "SwiftGraphUI", "GraphEvaluationSupport"],
+            dependencies: ["SwiftGraph", "SwiftGraphUI", "GraphEvaluationSupport", "GraphLayoutGallery"],
             swiftSettings: [
                 .enableUpcomingFeature("ApproachableConcurrency"),
             ],
