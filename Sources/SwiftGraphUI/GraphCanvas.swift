@@ -48,9 +48,11 @@ public struct GraphCanvas: View {
         let labelsVisible = showLabels ?? style.showsLabels
 
         Canvas { context, size in
+            guard size.width > 0, size.height > 0 else { return }
+            let viewportRect = CGRect(origin: .zero, size: size).insetBy(dx: -32, dy: -32)
             let world = snapshot.worldBounds.insetBy(dx: -style.worldPadding, dy: -style.worldPadding)
             let fitScale = min(size.width / max(world.width, 1), size.height / max(world.height, 1), style.maxFitScale)
-            let scale = fitScale * max(0.25, zoom)
+            let scale = fitScale * max(1e-4, zoom)
             // Centre the drawing in the canvas, then apply interactive pan.
             let offset = CGPoint(
                 x: (size.width - world.width * scale) / 2 - world.minX * scale + pan.width,
@@ -60,6 +62,7 @@ public struct GraphCanvas: View {
             func map(_ r: CGRect) -> CGRect {
                 CGRect(origin: map(r.origin), size: CGSize(width: r.width * scale, height: r.height * scale))
             }
+            func paletteIndex(_ value: Int, _ count: Int) -> Int { ((value % count) + count) % count }
             let fontSize = max(6.5, min(13, style.baseFontSize * scale))
             let defaultEdgeWidth = max(0.85, min(1.6, style.edgeLineWidth * scale))
             let arrowSize = max(4.0, min(8.0, style.arrowSize * scale))
@@ -67,12 +70,13 @@ public struct GraphCanvas: View {
             // 1. Swimlanes
             let lanePalette = style.lanePalette.isEmpty ? [Color.blue, Color.teal] : style.lanePalette
             for (index, lane) in snapshot.lanes.enumerated() {
-                let override = laneResolver?(lane, index) ?? lane.style
                 let frame = map(lane.frame)
+                guard frame.intersects(viewportRect) else { continue }
+                let override = laneResolver?(lane, index) ?? lane.style
                 let baseRadius = override?.cornerRadius ?? style.laneCornerRadius
                 let radius = max(4, baseRadius * scale)
                 let shape = Path(roundedRect: frame, cornerRadius: radius)
-                let tint: Color = override?.tint ?? lanePalette[index % lanePalette.count]
+                let tint: Color = override?.tint ?? lanePalette[paletteIndex(index, lanePalette.count)]
                 let fillOpacity = override?.fillOpacity ?? style.laneFillOpacity
                 let headerOpacity = override?.headerOpacity ?? style.laneHeaderOpacity
                 let strokeOpacity = override?.strokeOpacity ?? style.laneStrokeOpacity
@@ -104,9 +108,10 @@ public struct GraphCanvas: View {
             // 2. Group containers (outer to inner)
             let groupPalette = style.groupPalette.isEmpty ? [Color.blue] : style.groupPalette
             for node in snapshot.nodes where node.isGroup {
-                let override = groupResolver?(node) ?? node.groupStyle
-                let color = override?.tint ?? groupPalette[node.depth % groupPalette.count]
                 let frame = map(node.frame)
+                guard frame.intersects(viewportRect) else { continue }
+                let override = groupResolver?(node) ?? node.groupStyle
+                let color = override?.tint ?? groupPalette[paletteIndex(node.depth, groupPalette.count)]
                 let baseRadius = override?.cornerRadius ?? style.groupCornerRadius
                 let radius = max(4, baseRadius * scale)
                 let shape = Path(roundedRect: frame, cornerRadius: radius)
@@ -194,12 +199,24 @@ public struct GraphCanvas: View {
             // 3. Edges with crossing bridges, rounded bends, port dots, and arrowheads
             let edgePalette = style.edgePalette.isEmpty ? [Color.accentColor] : style.edgePalette
             for edge in snapshot.edges where edge.points.count >= 2 {
-                let override = edgeResolver?(edge) ?? edge.style
                 let points = edge.points.map(map)
+                var minX = CGFloat.infinity
+                var minY = CGFloat.infinity
+                var maxX = -CGFloat.infinity
+                var maxY = -CGFloat.infinity
+                for p in points {
+                    minX = min(minX, p.x)
+                    minY = min(minY, p.y)
+                    maxX = max(maxX, p.x)
+                    maxY = max(maxY, p.y)
+                }
+                let edgeBounds = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+                guard edgeBounds.intersects(viewportRect) else { continue }
+                let override = edgeResolver?(edge) ?? edge.style
                 let defaultColor: Color =
                     edge.isSelfLoop
                     ? style.selfLoopColor
-                    : edgePalette[edge.id % edgePalette.count].opacity(0.88)
+                    : edgePalette[paletteIndex(edge.id, edgePalette.count)].opacity(0.88)
                 let color = override?.color ?? defaultColor
                 let edgeWidth = override?.lineWidth.map { max(0.75, $0 * scale) } ?? defaultEdgeWidth
                 let showsArrowhead = override?.showsArrowhead ?? style.showsArrowheads
@@ -258,8 +275,9 @@ public struct GraphCanvas: View {
 
             // 4. Leaf nodes
             for node in snapshot.nodes where !node.isGroup {
-                let override = nodeResolver?(node) ?? node.nodeStyle
                 let frame = map(node.frame)
+                guard frame.intersects(viewportRect) else { continue }
+                let override = nodeResolver?(node) ?? node.nodeStyle
                 let baseRadius = override?.cornerRadius ?? style.nodeCornerRadius
                 let radius = max(3, baseRadius * scale)
                 let shape = Path(roundedRect: frame, cornerRadius: radius)
@@ -296,6 +314,7 @@ public struct GraphCanvas: View {
             for edge in snapshot.edges {
                 guard let label = edge.label, let labelFrame = edge.labelFrame else { continue }
                 let frame = map(labelFrame).insetBy(dx: -2 * scale, dy: -1 * scale)
+                guard frame.intersects(viewportRect) else { continue }
                 let badge = Path(roundedRect: frame, cornerRadius: max(2.5, 4 * scale))
                 context.fill(badge, with: .color(style.labelBackground))
                 context.stroke(badge, with: .color(style.labelStroke), lineWidth: max(0.6, 0.8 * scale))
@@ -306,6 +325,10 @@ public struct GraphCanvas: View {
                 )
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "Graph with \(snapshot.nodes.count) nodes and \(snapshot.edges.count) edges"
+        )
     }
 
     /// Resolves `string` at the largest size up to `preferredSize` that fits `box` (height capped to ~72% of

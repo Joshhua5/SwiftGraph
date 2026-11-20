@@ -72,6 +72,7 @@ extension MetalForceSolver {
         var edgePairs: [SIMD2<UInt32>] = []
         var hits: [SIMD2<UInt32>: Set<SIMD2<UInt32>>] = [:]
         var sharing: Set<SIMD2<UInt32>> = []
+        let initialSubmittedBatches = submittedBatches
         func flush() async throws {
             guard !jobs.isEmpty else { return }
             try Task.checkCancellation()
@@ -163,7 +164,7 @@ extension MetalForceSolver {
                 }
             }
         }
-        if jobs.isEmpty && submittedBatches == 0,
+        if jobs.isEmpty && submittedBatches == initialSubmittedBatches,
             let i = edges.indices.first(where: { offsets[$0 + 1] > offsets[$0] + 1 }),
             let j = edges.indices.dropFirst(i + 1).first(where: { offsets[$0 + 1] > offsets[$0] + 1 })
         {

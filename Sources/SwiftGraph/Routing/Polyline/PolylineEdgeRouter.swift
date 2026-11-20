@@ -78,7 +78,9 @@ public final class PolylineEdgeRouter: EdgeRouter {
             return search((source, target)) ?? search(nil)
         }
         func register(_ i: Int, _ bends: [ObstaclePolyline.Bend]) {
-            for b in used[i] { corners[b.corner]?.removeAll { $0 == b } }
+            for b in used[i] {
+                if let index = corners[b.corner]?.firstIndex(of: b) { corners[b.corner]?.remove(at: index) }
+            }
             for b in bends { corners[b.corner, default: []].append(b) }
             used[i] = bends
         }

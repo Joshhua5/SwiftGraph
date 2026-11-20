@@ -126,20 +126,21 @@ extension MetalForceSolver {
             var padding1: UInt32 = 0
         }
         func encodeSteps(_ steps: [(stage: UInt32, start: Int, end: Int)]) throws -> any MTLCommandBuffer {
-            guard let command = queue.makeCommandBuffer() else {
+            guard let command = queue.makeCommandBuffer(), let encoder = command.makeComputeCommandEncoder() else {
                 throw OrganicLayoutError.metalFailure("Could not encode placement")
             }
             command.label = "\(state.resource) placement batch (\(steps.count) steps)"
+            encoder.setComputePipelineState(pipeline)
+            for (i, resource) in [input, output, flags, records, order, offsets, children, scalars, scratch]
+                .enumerated()
+            {
+                encoder.setBuffer(resource, offset: 0, index: i)
+            }
+            let width = state.serial ? 1 : min(128, pipeline.maxTotalThreadsPerThreadgroup)
+            let count = state.serial ? 1 : state.order.count
+            let groups = max(1, (count + width - 1) / width)
+            // Serial compute encoder guarantees memory visibility between consecutive dispatches.
             for step in steps {
-                guard let encoder = command.makeComputeCommandEncoder() else {
-                    throw OrganicLayoutError.metalFailure("Could not encode placement")
-                }
-                encoder.setComputePipelineState(pipeline)
-                for (i, resource) in [input, output, flags, records, order, offsets, children, scalars, scratch]
-                    .enumerated()
-                {
-                    encoder.setBuffer(resource, offset: 0, index: i)
-                }
                 var p = Parameters(
                     count: UInt32(values.count),
                     orderCount: UInt32(state.order.count),
@@ -149,14 +150,12 @@ extension MetalForceSolver {
                     end: UInt32(step.end)
                 )
                 encoder.setBytes(&p, length: MemoryLayout<Parameters>.stride, index: 9)
-                let width = state.serial ? 1 : min(128, pipeline.maxTotalThreadsPerThreadgroup)
-                let count = state.serial ? 1 : state.order.count
                 encoder.dispatchThreadgroups(
-                    MTLSize(width: (count + width - 1) / width, height: 1, depth: 1),
+                    MTLSize(width: groups, height: 1, depth: 1),
                     threadsPerThreadgroup: MTLSize(width: width, height: 1, depth: 1)
                 )
-                encoder.endEncoding()
             }
+            encoder.endEncoding()
             return command
         }
         var gpuSeconds = 0.0
@@ -211,7 +210,12 @@ extension MetalForceSolver {
                     state.resource == "TreeLayouts" && (state.mode == 0 || state.mode == 2) && start == 0 ? 0 : 1
                 serialSteps.append((firstStage, start, min(state.order.count, start + workBatch)))
             }
-            gpuSeconds += try await submit(encodeSteps(serialSteps))
+            let stepsPerCommand = 64
+            for chunkStart in stride(from: 0, to: serialSteps.count, by: stepsPerCommand) {
+                try Task.checkCancellation()
+                let slice = Array(serialSteps[chunkStart..<min(serialSteps.count, chunkStart + stepsPerCommand)])
+                gpuSeconds += try await submit(encodeSteps(slice))
+            }
         } else {
             gpuSeconds += try await submit(encodeSteps([(0, 0, state.order.count)]))
         }

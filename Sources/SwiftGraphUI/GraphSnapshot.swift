@@ -115,10 +115,33 @@ public struct GraphSnapshot: Sendable, Equatable {
 
     /// World-space rectangle enclosing every lane, node, route, and label.
     public var worldBounds: CGRect {
-        var rects = lanes.map(\.frame) + nodes.map(\.frame) + edges.compactMap(\.labelFrame)
-        rects += edges.flatMap(\.points).map { CGRect(origin: $0, size: .zero) }
-        guard let first = rects.first else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
-        return rects.dropFirst().reduce(first) { $0.union($1) }
+        var minX = CGFloat.infinity
+        var minY = CGFloat.infinity
+        var maxX = -CGFloat.infinity
+        var maxY = -CGFloat.infinity
+        func include(_ r: CGRect) {
+            guard !r.isNull else { return }
+            minX = min(minX, r.minX)
+            minY = min(minY, r.minY)
+            maxX = max(maxX, r.maxX)
+            maxY = max(maxY, r.maxY)
+        }
+        func include(_ p: CGPoint) {
+            minX = min(minX, p.x)
+            minY = min(minY, p.y)
+            maxX = max(maxX, p.x)
+            maxY = max(maxY, p.y)
+        }
+        for lane in lanes { include(lane.frame) }
+        for node in nodes { include(node.frame) }
+        for edge in edges {
+            if let labelFrame = edge.labelFrame { include(labelFrame) }
+            for point in edge.points { include(point) }
+        }
+        guard minX.isFinite, minY.isFinite, maxX.isFinite, maxY.isFinite else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        return CGRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, maxY - minY))
     }
 
     public init(lanes: [Lane] = [], nodes: [Node], edges: [Edge], duration: Duration = .zero) {
@@ -144,7 +167,8 @@ public struct GraphSnapshot: Sendable, Equatable {
         func depth(of node: LayoutNode) -> Int {
             var count = 0
             var cursor = node.parent
-            while let parent = cursor, parent !== graph.root {
+            var seen: Set<LayoutNode> = [node]
+            while let parent = cursor, parent !== graph.root, seen.insert(parent).inserted {
                 count += 1
                 cursor = parent.parent
             }
@@ -208,7 +232,11 @@ public struct GraphSnapshot: Sendable, Equatable {
                 let hasLabel = edge.labelBounds.width > 0 && edge.labelBounds.height > 0
                 let descriptor = edge.data as? any GraphEdgeDescriptor
                 let directStyle = edge.data as? GraphEdgeStyle
-                let label = descriptor?.edgeLabel ?? (edge.data as? String)
+                let label =
+                    descriptor?.edgeLabel
+                    ?? (edge.data as? any GraphLabelData)?.label
+                    ?? (edge.data as? String)
+                    ?? (edge.data as? [String: String]).flatMap { $0["Label"] ?? $0["label"] }
                 return Edge(
                     id: index,
                     sourceID: edge.source.id,
@@ -231,16 +259,21 @@ public struct GraphSnapshot: Sendable, Equatable {
         backend: LayoutBackend = .cpu,
         makeGraph: @Sendable () throws -> LayoutGraph,
         configure: @Sendable (LayoutBuilder, LayoutBackend) -> Void,
-        onProgress: @escaping @MainActor @Sendable (LayoutProgress) -> Void = { _ in }
+        onProgress: (@MainActor @Sendable (LayoutProgress) -> Void)? = nil
     ) async throws -> GraphSnapshot {
         let graph = try makeGraph()
         let builder = LayoutBuilder.create(graph)
         configure(builder, backend)
         let clock = ContinuousClock()
         let start = clock.now
-        for try await progress in builder.layoutProgress() {
-            await onProgress(progress)
+        if let onProgress {
+            try await builder.applyAsync { progress in
+                Task { @MainActor in onProgress(progress) }
+            }
+        } else {
+            try await builder.applyAsync()
         }
+        try Task.checkCancellation()
         return GraphSnapshot(graph: graph, duration: clock.now - start)
     }
 

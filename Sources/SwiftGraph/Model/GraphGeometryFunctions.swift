@@ -24,7 +24,11 @@ func translate(_ graph: LayoutGraph, by offset: Point) {
 func subgraph(_ graph: LayoutGraph, nodes: [LayoutNode]) -> LayoutGraph {
     let result = LayoutGraph()
     let members = Set(nodes)
-    for node in nodes { result.addNodeDetached(node) }
+    for node in nodes {
+        result.nodes.append(node)
+        if let parent = node.parent, members.contains(parent) { continue }
+        result.root.children.append(node)
+    }
     result.edges = graph.edges.filter { members.contains($0.source) && members.contains($0.target) }
     return result
 }

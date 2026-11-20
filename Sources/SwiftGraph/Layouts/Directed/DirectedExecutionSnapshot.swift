@@ -11,6 +11,8 @@ struct DirectedExecutionSnapshot: Sendable {
         var target: Int
         var sourcePort: PortConstraint
         var targetPort: PortConstraint
+        var sourcePortCandidates: [PortConstraint]
+        var targetPortCandidates: [PortConstraint]
         var path: [Point]
     }
 
@@ -29,6 +31,8 @@ struct DirectedExecutionSnapshot: Sendable {
                 target: target,
                 sourcePort: edge.sourcePort,
                 targetPort: edge.targetPort,
+                sourcePortCandidates: edge.sourcePortCandidates,
+                targetPortCandidates: edge.targetPortCandidates,
                 path: edge.path
             )
         }
@@ -45,6 +49,8 @@ struct DirectedExecutionSnapshot: Sendable {
             let edge = LayoutEdge(source: graph.nodes[state.source], target: graph.nodes[state.target])
             edge.sourcePort = state.sourcePort
             edge.targetPort = state.targetPort
+            edge.sourcePortCandidates = state.sourcePortCandidates
+            edge.targetPortCandidates = state.targetPortCandidates
             edge.path = state.path
             graph.addEdge(edge)
         }

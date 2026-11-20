@@ -59,6 +59,7 @@ extension LayoutBuilder {
         return self
     }
 
+    @discardableResult
     private func distributePorts(limit: Int?) -> Self {
         guard limit != nil else { return distributePorts() }
         return transform { graph in

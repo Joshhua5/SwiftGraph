@@ -20,7 +20,18 @@ struct Adjacency {
         }
     }
 
-    func components() -> [[Int]] {
+    func components(includingHierarchy: Bool = false) -> [[Int]] {
+        var extra: [[Int]]?
+        if includingHierarchy {
+            var links = Array(repeating: [Int](), count: nodes.count)
+            for (i, node) in nodes.enumerated() {
+                if let parent = node.parent, let p = index[parent], p != i {
+                    links[i].append(p)
+                    links[p].append(i)
+                }
+            }
+            extra = links
+        }
         var seen = Set<Int>()
         var result: [[Int]] = []
         for seed in nodes.indices where !seen.contains(seed) {
@@ -28,7 +39,11 @@ struct Adjacency {
             var cursor = 0
             seen.insert(seed)
             while cursor < queue.count {
-                for next in neighbors[queue[cursor]] where seen.insert(next).inserted { queue.append(next) }
+                let current = queue[cursor]
+                for next in neighbors[current] where seen.insert(next).inserted { queue.append(next) }
+                if let links = extra?[current] {
+                    for next in links where seen.insert(next).inserted { queue.append(next) }
+                }
                 cursor += 1
             }
             result.append(queue)

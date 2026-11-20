@@ -43,11 +43,14 @@ public final class MultiPageLayoutOperation: LayoutExecutionReporting {
     private func applyWorking(_ graph: LayoutGraph) async throws {
         try Task.checkCancellation()
         let a = Adjacency(graph)
-        let components = a.components()
+        let components = a.components(includingHierarchy: true)
         let slices = LayoutStageScope.slices(components.map { Double($0.count) })
+        var pages: [LayoutGraph] = []
+        defer { graph.routeStyle = sharedRouteStyle(pages) }
         for (i, component) in components.enumerated() {
             try Task.checkCancellation()
             let g = subgraph(graph, nodes: component.map { a.nodes[$0] })
+            pages.append(g)
             let coreStart = ContinuousClock.now
             try await LayoutStageScope.run("Page \(i + 1)/\(components.count)", from: slices[i].from, to: slices[i].to)
             {

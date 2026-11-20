@@ -48,6 +48,8 @@ struct DirectedComponentKey: Hashable {
         var target: String
         var sourcePort: PortConstraint
         var targetPort: PortConstraint
+        var sourcePortCandidates: [PortConstraint]
+        var targetPortCandidates: [PortConstraint]
         var index: Int
     }
 

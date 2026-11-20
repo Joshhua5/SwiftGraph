@@ -31,6 +31,8 @@ enum LayeredFlow: Sendable {
             edge.path = edge.path.map(transposed)
             edge.sourcePort = transposed(edge.sourcePort)
             edge.targetPort = transposed(edge.targetPort)
+            edge.sourcePortCandidates = edge.sourcePortCandidates.map(transposed)
+            edge.targetPortCandidates = edge.targetPortCandidates.map(transposed)
         }
     }
 

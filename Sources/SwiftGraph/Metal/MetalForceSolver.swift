@@ -292,7 +292,11 @@ final class MetalForceSolver {
             for iteration in stride(from: 0, to: iterations, by: treeStride) {
                 try Task.checkCancellation()
                 let preparationStart = ContinuousClock.now
-                let tree = try OrganicForceTree(result(input, count: state.positions.count))
+                let currentPositions = result(input, count: state.positions.count)
+                guard currentPositions.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else {
+                    throw OrganicLayoutError.metalFailure("Non-finite output coordinates")
+                }
+                let tree = try OrganicForceTree(currentPositions)
                 guard tree.cells.count < Int(UInt32.max) else {
                     throw LayoutExecutionError.invalidInput("Organic tree exceeds Metal index capacity")
                 }
@@ -546,7 +550,7 @@ final class MetalForceSolver {
         parameters: ForceParameters,
         batchSize: Int,
         barycenter: Bool = false,
-        coolingIterationBudget: Double? = nil,
+        coolingIterationBudget: Float? = nil,
         isolation: isolated (any Actor)? = #isolation
     ) async throws -> (positions: [SIMD2<Float>], gpuSeconds: Double, cpuPreparationSeconds: Double) {
         throw OrganicLayoutError.metalUnavailable

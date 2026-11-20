@@ -169,6 +169,23 @@ func runProductionBenchmark(_ arguments: [String]) async throws {
                             rows.append(row)
                             break
                         }
+                        if operation.hasPrefix("route-") {
+                            // Supply usable paths and labels before timing edge-finishing operations.
+                            for (edgeIndex, edge) in graph.edges.enumerated() {
+                                edge.path = [
+                                    edge.source.center,
+                                    (edge.source.center + edge.target.center) / 2 + Point(x: 20, y: 30),
+                                    edge.target.center,
+                                ]
+                                edge.data = "e\(edgeIndex)"
+                                edge.labelBounds = Rect(
+                                    x: edge.path[1].x,
+                                    y: edge.path[1].y,
+                                    width: 40,
+                                    height: 15
+                                )
+                            }
+                        }
                         let before = await executor.statistics()
                         let start = ContinuousClock.now
                         var metrics: [LayoutExecutionMetrics] = []
@@ -187,11 +204,17 @@ func runProductionBenchmark(_ arguments: [String]) async throws {
                                     )
                                 )
                                 if fixture == "groups" {
-                                    try await RecursiveGroupLayoutOperation(recorder).applyLayoutAsync(graph)
+                                    let recursive = RecursiveGroupLayoutOperation(
+                                        recorder,
+                                        backend: backend,
+                                        executor: executor
+                                    )
+                                    try await recursive.applyLayoutAsync(graph)
+                                    metrics = recorder.metrics + recursive.lastExecutionMetrics
                                 } else {
                                     try await recorder.applyLayoutAsync(graph)
+                                    metrics = recorder.metrics
                                 }
-                                metrics = recorder.metrics
                                 row.solverIterations = recorder.iterations
                             case "barycenter":
                                 var configuration = BarycenterLayoutConfiguration()
@@ -230,20 +253,6 @@ func runProductionBenchmark(_ arguments: [String]) async throws {
                                 } else if operation.hasPrefix("route-"),
                                     let kind = RoutingKind(rawValue: String(operation.dropFirst(6)))
                                 {
-                                    // Supply usable paths and labels for edge-finishing operations.
-                                    for edge in graph.edges {
-                                        edge.path = [
-                                            edge.source.center,
-                                            (edge.source.center + edge.target.center) / 2 + Point(x: 20, y: 30),
-                                            edge.target.center,
-                                        ]
-                                        edge.labelBounds = Rect(
-                                            x: edge.path[1].x,
-                                            y: edge.path[1].y,
-                                            width: 40,
-                                            height: 15
-                                        )
-                                    }
                                     layout = RoutingLayoutOperation(kind, backend: backend, executor: executor)
                                 } else {
                                     switch operation {
@@ -329,14 +338,14 @@ func runProductionBenchmark(_ arguments: [String]) async throws {
                             && $0.requestedBackend == "metal"
                     }
                     let cpuWarm = (cpuRows.dropFirst().isEmpty ? cpuRows : Array(cpuRows.dropFirst()))
-                        .compactMap(\.totalMilliseconds).sorted()
+                        .compactMap(\.totalMilliseconds)
                     let metalWarm = (metalRows.dropFirst().isEmpty ? metalRows : Array(metalRows.dropFirst()))
-                        .compactMap(\.totalMilliseconds).sorted()
-                    let cpuMed = cpuWarm.isEmpty ? 0 : cpuWarm[cpuWarm.count / 2]
-                    let metalMed = metalWarm.isEmpty ? 0 : metalWarm[metalWarm.count / 2]
-                    let gpuMed =
-                        (metalRows.dropFirst().isEmpty ? metalRows : Array(metalRows.dropFirst()))
-                        .compactMap(\.gpuMilliseconds).sorted().first ?? 0
+                        .compactMap(\.totalMilliseconds)
+                    let gpuWarm = (metalRows.dropFirst().isEmpty ? metalRows : Array(metalRows.dropFirst()))
+                        .compactMap(\.gpuMilliseconds)
+                    let cpuMed = median(cpuWarm)
+                    let metalMed = median(metalWarm)
+                    let gpuMed = median(gpuWarm)
                     let outputComparison = BackendBenchmarkEvaluation.compareGraphs(
                         id: "prod-\(operation)-\(fixture)-\(size)",
                         family: "production",

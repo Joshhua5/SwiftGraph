@@ -34,6 +34,7 @@ public final class SwimlaneLayoutOperation: LayoutExecutionReporting {
         operation.laneInternalPadding = laneInternalPadding
         operation.nodeVerticalSpacing = nodeVerticalSpacing
         operation.subLayout = subLayout
+        transaction.working.routeStyle = graph.routeStyle
         try await operation.applyWorking(transaction.working)
         try transaction.commit(to: graph)
         lastExecutionMetrics = operation.lastExecutionMetrics

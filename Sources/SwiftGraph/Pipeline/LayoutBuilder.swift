@@ -53,17 +53,12 @@ public final class LayoutBuilder {
     @discardableResult public func stage(_ name: String? = nil, weight: Double = 1) -> Self {
         guard !pipeline.isEmpty else { return self }
         if let name { pipeline[pipeline.count - 1].name = name }
-        pipeline[pipeline.count - 1].weight = max(0, weight)
+        pipeline[pipeline.count - 1].weight = weight.isFinite ? max(0, weight) : 0
         return self
     }
 
     public func applyAsync() async throws {
-        executionReport.metrics = []
-        for step in pipeline {
-            try Task.checkCancellation()
-            try await step.run(graph)
-            try Task.checkCancellation()
-        }
+        try await runPipeline()
     }
 
     /// Runs the pipeline, reporting named stages and overall completion to `progress`.
@@ -75,13 +70,25 @@ public final class LayoutBuilder {
     }
 
     func applyAsync(sink: LayoutProgressSink) async throws {
+        try await withLayoutProgress(sink) {
+            try await runPipeline()
+        }
+    }
+
+    private func runPipeline() async throws {
         executionReport.metrics = []
         let steps = pipeline
-        let slices = LayoutStageScope.slices(steps.map(\.weight))
-        try await withLayoutProgress(sink) {
+        if LayoutStageScope.current != nil || LayoutStageProfiler.current != nil {
+            let slices = LayoutStageScope.slices(steps.map(\.weight))
             for (step, slice) in zip(steps, slices) {
                 try Task.checkCancellation()
                 try await LayoutStageScope.run(step.name, from: slice.from, to: slice.to) { try await step.run(graph) }
+                try Task.checkCancellation()
+            }
+        } else {
+            for step in steps {
+                try Task.checkCancellation()
+                try await step.run(graph)
                 try Task.checkCancellation()
             }
         }
@@ -91,11 +98,14 @@ public final class LayoutBuilder {
     /// the consuming task, cancels the layout. Do not read or mutate the builder or its graph until the stream ends.
     public func layoutProgress() -> AsyncThrowingStream<LayoutProgress, Error> {
         let builder = UncheckedBuilder(value: self)
+        let profiler = LayoutStageProfiler.current
         return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             // Detached so that a main-actor consumer does not run the layout on the main thread.
             let task = Task.detached(priority: Task.currentPriority) {
                 do {
-                    try await builder.value.applyAsync { continuation.yield($0) }
+                    try await LayoutStageProfiler.$current.withValue(profiler) {
+                        try await builder.value.applyAsync { continuation.yield($0) }
+                    }
                     continuation.finish()
                 } catch { continuation.finish(throwing: error) }
             }

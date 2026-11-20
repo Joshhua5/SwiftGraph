@@ -40,18 +40,31 @@ public struct Rect: Hashable, Codable, Sendable {
 
     /// Closed segment/rectangle intersection, including collinear boundary segments.
     public func intersectsLine(_ a: Point, _ b: Point) -> Bool {
+        guard a.x.isFinite && a.y.isFinite && b.x.isFinite && b.y.isFinite
+            && left.isFinite && right.isFinite && top.isFinite && bottom.isFinite
+            && left <= right && top <= bottom
+        else { return false }
         var lo: Float = 0.0
         var hi: Float = 1.0
-        for (origin, delta, low, high) in [(a.x, b.x - a.x, left, right), (a.y, b.y - a.y, top, bottom)] {
-            if abs(delta) < 1e-6 {
-                if origin < low || origin > high { return false }
-            } else {
-                let t1 = (low - origin) / delta
-                let t2 = (high - origin) / delta
-                lo = max(lo, min(t1, t2))
-                hi = min(hi, max(t1, t2))
-                if lo > hi { return false }
-            }
+        let dx = b.x - a.x
+        if abs(dx) < 1e-6 {
+            if a.x < left || a.x > right { return false }
+        } else {
+            let t1 = (left - a.x) / dx
+            let t2 = (right - a.x) / dx
+            lo = max(lo, min(t1, t2))
+            hi = min(hi, max(t1, t2))
+            if lo > hi { return false }
+        }
+        let dy = b.y - a.y
+        if abs(dy) < 1e-6 {
+            if a.y < top || a.y > bottom { return false }
+        } else {
+            let t1 = (top - a.y) / dy
+            let t2 = (bottom - a.y) / dy
+            lo = max(lo, min(t1, t2))
+            hi = min(hi, max(t1, t2))
+            if lo > hi { return false }
         }
         return true
     }

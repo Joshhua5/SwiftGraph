@@ -35,8 +35,30 @@ func forceScan(_ nodes: [LayoutNode], spacing: Float) throws {
                     let tolerance = spacingTolerance(a, b, spacing: spacing)
                     guard abs(d.x) < needX - tolerance && abs(d.y) < needY - tolerance else { continue }
                     // Scale the center offset until either axis clears; this axis takes its component.
-                    let t = min(d.x != 0 ? needX / abs(d.x) : .infinity, d.y != 0 ? needY / abs(d.y) : .infinity)
-                    shift = max(shift, (horizontal ? d.x : d.y) * (t - 1))
+                    let adx = abs(d.x)
+                    let ady = abs(d.y)
+                    let activeDelta = horizontal ? d.x : d.y
+                    let deltaShift: Float
+                    if horizontal {
+                        if Double(needX) * Double(ady) <= Double(needY) * Double(adx) {
+                            deltaShift = activeDelta >= 0 ? needX - adx : -(needX - adx)
+                        } else if ady > 0 {
+                            let ratio = Double(needY) / Double(ady) - 1.0
+                            deltaShift = Float(Double(activeDelta) * ratio)
+                        } else {
+                            deltaShift = 0
+                        }
+                    } else {
+                        if Double(needY) * Double(adx) <= Double(needX) * Double(ady) {
+                            deltaShift = activeDelta >= 0 ? needY - ady : -(needY - ady)
+                        } else if adx > 0 {
+                            let ratio = Double(needX) / Double(adx) - 1.0
+                            deltaShift = Float(Double(activeDelta) * ratio)
+                        } else {
+                            deltaShift = 0
+                        }
+                    }
+                    if deltaShift.isFinite { shift = max(shift, deltaShift) }
                 }
             }
             if shift > 0 {

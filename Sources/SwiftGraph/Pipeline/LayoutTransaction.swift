@@ -91,7 +91,6 @@ struct LayoutTransaction {
             guard seen.insert(node).inserted else { continue }
             nodes.append(node)
             pending.append(contentsOf: node.children)
-            if let parent = node.parent { pending.append(parent) }
         }
         // Reject child cycles before allocating copies, which would otherwise form
         // an unreleasable strong-reference cycle on a failed recursive layout.
@@ -112,8 +111,19 @@ struct LayoutTransaction {
                 for child in node.children.reversed() { stack.append((child, false)) }
             }
         }
-        originals = nodes
-        copies = nodes.map { node in
+        // Preserve ancestor chains for detached subgraphs without pulling in unrelated siblings
+        // from an enclosing graph's root/groups.
+        var ancestors: [LayoutNode] = []
+        var ancestorSeen = seen
+        for node in nodes {
+            var cursor = node.parent
+            while let parent = cursor, ancestorSeen.insert(parent).inserted {
+                ancestors.append(parent)
+                cursor = parent.parent
+            }
+        }
+        let allOriginals = nodes + ancestors
+        let allCopies = allOriginals.map { node in
             let copy =
                 node === graph.root ? detached.root : LayoutNode(id: node.id, width: node.width, height: node.height)
             copy.bounds = node.bounds
@@ -127,11 +137,13 @@ struct LayoutTransaction {
             copy.groupHeaderBounds = node.groupHeaderBounds
             return copy
         }
-        let mapping = Dictionary(uniqueKeysWithValues: zip(originals, copies))
-        for (node, copy) in zip(originals, copies) {
+        let mapping = Dictionary(uniqueKeysWithValues: zip(allOriginals, allCopies))
+        for (node, copy) in zip(allOriginals, allCopies) {
             copy.parent = node.parent.flatMap { mapping[$0] }
             copy.children = node.children.compactMap { mapping[$0] }
         }
+        originals = nodes
+        copies = Array(allCopies.prefix(nodes.count))
         working.nodes = graph.nodes.map { mapping[required: $0] }
         working.edges = graph.edges.map { edge in
             let copy = LayoutEdge(
@@ -169,9 +181,7 @@ struct LayoutTransaction {
                     && $0.groupHeaderBounds.map(valid) != false
             }),
             working.edges.allSatisfy({ edge in
-                edge.path.allSatisfy { $0.x.isFinite && $0.y.isFinite }
-                    && [edge.labelBounds.x, edge.labelBounds.y, edge.labelBounds.width, edge.labelBounds.height]
-                        .allSatisfy(\.isFinite)
+                edge.path.allSatisfy { $0.x.isFinite && $0.y.isFinite } && valid(edge.labelBounds)
             })
         else { throw LayoutExecutionError.invalidInput("Composite layout produced non-finite geometry.") }
         for (original, copy) in zip(originals, copies) {

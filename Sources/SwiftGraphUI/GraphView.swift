@@ -6,6 +6,7 @@ import SwiftUI
 public struct GraphView: View {
     private let id: AnyHashable
     private let backend: LayoutBackend
+    private let staticSnapshot: GraphSnapshot?
     private let makeGraph: @Sendable () throws -> LayoutGraph
     private let configure: @Sendable (LayoutBuilder, LayoutBackend) -> Void
     private var externalViewport: Binding<GraphViewport>?
@@ -49,6 +50,7 @@ public struct GraphView: View {
         let erasedID = AnyHashable(id)
         self.id = erasedID
         self.backend = backend
+        self.staticSnapshot = nil
         self.externalViewport = viewport
         self.showLabels = showLabels
         self.cornerRadius = cornerRadius
@@ -76,34 +78,38 @@ public struct GraphView: View {
         cornerRadius: CGFloat = 10,
         showsBorder: Bool = true
     ) {
-        self.init(
-            id: 0,
-            backend: .cpu,
-            viewport: viewport,
-            showLabels: showLabels,
-            cornerRadius: cornerRadius,
-            showsBorder: showsBorder,
-            prerendered: .success(snapshot),
-            makeGraph: { LayoutGraph() },
-            configure: { _, _ in }
-        )
+        self.id = AnyHashable(0)
+        self.backend = .cpu
+        self.staticSnapshot = snapshot
+        self.externalViewport = viewport
+        self.showLabels = showLabels
+        self.cornerRadius = cornerRadius
+        self.showsBorder = showsBorder
+        self.onSnapshotChange = nil
+        self.makeGraph = { LayoutGraph() }
+        self.configure = { _, _ in }
     }
 
     public var body: some View {
         let currentKey = AnyHashable(RenderKey(id: id, backend: backend))
+        let activeSnapshot = staticSnapshot ?? snapshot
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius)
                 .fill(style.canvasBackground)
                 .overlay {
                     if showsBorder {
                         RoundedRectangle(cornerRadius: cornerRadius)
-                            .strokeBorder(.separator)
+                            .strokeBorder(Color.graphBorder)
                     }
                 }
 
-            if let snapshot {
+            if let errorMessage, staticSnapshot == nil {
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+                    .padding()
+            } else if let activeSnapshot {
                 InteractiveGraphCanvas(
-                    snapshot: snapshot,
+                    snapshot: activeSnapshot,
                     viewport: viewportBinding,
                     showLabels: showLabels
                 )
@@ -119,15 +125,12 @@ public struct GraphView: View {
                             .padding(12)
                     }
                 }
-            } else if let errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-                    .padding()
             } else {
                 progressIndicator
             }
         }
         .task(id: currentKey) {
+            guard staticSnapshot == nil else { return }
             guard renderedKey != currentKey || (snapshot == nil && errorMessage == nil) else {
                 if let snapshot {
                     onSnapshotChange?(snapshot)
@@ -146,14 +149,19 @@ public struct GraphView: View {
                     makeGraph: makeGraph,
                     configure: configure
                 ) { latestProgress in
+                    guard renderToken == token else { return }
+                    if let current = progress, latestProgress.fraction < current.fraction { return }
                     progress = latestProgress
                 }
+                guard renderToken == token, !Task.isCancelled else { return }
                 snapshot = rendered
                 renderedKey = currentKey
                 onSnapshotChange?(rendered)
             } catch is CancellationError {
                 return
             } catch {
+                guard renderToken == token, !Task.isCancelled else { return }
+                snapshot = nil
                 errorMessage = String(describing: error)
                 renderedKey = currentKey
             }

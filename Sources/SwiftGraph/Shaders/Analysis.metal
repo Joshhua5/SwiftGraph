@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+#pragma clang fp contract(off)
 // Two non-overlapping Float components retain roughly 48 significant bits. Fast math is
 // disabled by the resource compiler; explicit fma supplies the product's rounding residual.
 inline float2 ds_normalize(float high, float low) { float sum = high + low; return float2(sum, low - (sum - high)); }

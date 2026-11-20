@@ -53,6 +53,9 @@ public final class HierarchicalLayoutOperation: LayoutExecutionReporting {
         for (node, bounds) in zip(transaction.working.nodes, result.bounds) { node.bounds = bounds }
         if configuration.routesEdges {
             for (edge, path) in zip(transaction.working.edges, result.paths) { edge.path = path }
+            transaction.working.routeStyle = transaction.working.nodes.isEmpty ? graph.routeStyle : .orthogonal
+        } else {
+            transaction.working.routeStyle = graph.routeStyle
         }
         try transaction.commit(to: graph)
         var metrics = result.metrics

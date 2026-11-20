@@ -21,17 +21,19 @@ public struct GraphViewport: Sendable, Equatable {
 
     /// Multiplies the current zoom by `factor`, clamped to `minZoom...maxZoom`.
     public mutating func zoomIn(factor: CGFloat = 1.25) {
-        zoom = min(maxZoom, zoom * factor)
+        guard factor.isFinite, factor > 0 else { return }
+        zoom = max(minZoom, min(maxZoom, zoom * factor))
     }
 
     /// Divides the current zoom by `factor`, clamped to `minZoom...maxZoom`.
     public mutating func zoomOut(factor: CGFloat = 1.25) {
-        zoom = max(minZoom, zoom / factor)
+        guard factor.isFinite, factor > 0 else { return }
+        zoom = max(minZoom, min(maxZoom, zoom / factor))
     }
 
-    /// Resets zoom to `1` and pan to `.zero`.
+    /// Resets zoom to `1` (clamped to `minZoom...maxZoom`) and pan to `.zero`.
     public mutating func reset() {
-        zoom = 1
+        zoom = max(minZoom, min(maxZoom, 1))
         pan = .zero
     }
 }

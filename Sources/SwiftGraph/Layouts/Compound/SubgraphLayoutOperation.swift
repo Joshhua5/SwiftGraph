@@ -31,6 +31,7 @@ public final class SubgraphLayoutOperation: LayoutExecutionReporting {
         operation.selectedNodeIds = selectedNodeIds
         operation.preserveCentroid = preserveCentroid
         operation.avoidUnselectedNodes = avoidUnselectedNodes
+        transaction.working.routeStyle = graph.routeStyle
         try await operation.applyWorking(transaction.working)
         try transaction.commit(to: graph)
         lastExecutionMetrics = operation.lastExecutionMetrics

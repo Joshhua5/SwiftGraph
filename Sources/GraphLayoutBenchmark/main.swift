@@ -52,8 +52,10 @@ func fixture(_ count: Int) -> LayoutGraph {
     return graph
 }
 func median(_ values: [Double]) -> Double {
+    guard !values.isEmpty else { return 0 }
     let v = values.sorted()
-    return v[v.count / 2]
+    let mid = v.count / 2
+    return v.count.isMultiple(of: 2) ? (v[mid - 1] + v[mid]) / 2 : v[mid]
 }
 
 let args = Array(CommandLine.arguments.dropFirst())

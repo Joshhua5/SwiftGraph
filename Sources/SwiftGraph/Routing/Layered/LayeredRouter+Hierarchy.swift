@@ -51,10 +51,11 @@ extension LayeredRouter {
             let (start, end, sd, td) = ports[required: edge]
             guard backward ? (sd.x < 0 && td.x > 0) : (sd.x > 0 && td.x < 0) else { continue }
             let points = [start + sd * clearance] + edge.path.dropFirst().dropLast() + [end + td * clearance]
-            chains[edge] = backward ? Array(points.reversed()) : Array(points)
-            for part in 0..<(points.count - 1) {
+            let ordered = backward ? Array(points.reversed()) : Array(points)
+            chains[edge] = ordered
+            for part in 0..<(ordered.count - 1) {
                 corridors[first + part, default: []]
-                    .append(Transition(edge: edge, part: part, a: points[part], b: points[part + 1]))
+                    .append(Transition(edge: edge, part: part, a: ordered[part], b: ordered[part + 1]))
             }
         }
         var tracks: [LayoutEdge: [Int: Float]] = [:]

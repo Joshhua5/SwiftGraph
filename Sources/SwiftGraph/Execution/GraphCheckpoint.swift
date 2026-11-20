@@ -21,8 +21,8 @@ struct GraphCheckpoint {
         }
         guard
             nodes.allSatisfy({ n in
-                [n.x, n.y, n.width, n.height, n.center.x, n.center.y].allSatisfy(\.isFinite) && n.width >= 0
-                    && n.height >= 0
+                [n.x, n.y, n.width, n.height, n.bounds.right, n.bounds.bottom, n.center.x, n.center.y]
+                    .allSatisfy(\.isFinite) && n.width >= 0 && n.height >= 0
             })
         else {
             throw LayoutExecutionError.invalidInput("Finite geometry and nonnegative dimensions are required.")

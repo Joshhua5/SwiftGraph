@@ -66,6 +66,14 @@ public final class ClusterLayoutOperation: LayoutExecutionReporting {
             x += bounds.width + 80
             rowHeight = max(rowHeight, bounds.height)
         }
+        var clusterOf: [LayoutNode: Int] = [:]
+        for (id, members) in groups {
+            for node in members { clusterOf[node] = id }
+        }
+        for edge in working.edges where edge.source !== edge.target && clusterOf[edge.source] != clusterOf[edge.target] {
+            edge.path = [edge.source.center, edge.target.center]
+            edge.labelBounds = Rect()
+        }
         try transaction.commit(to: graph)
         packingSeconds += packingStart.duration(to: .now).seconds
         metrics.append(

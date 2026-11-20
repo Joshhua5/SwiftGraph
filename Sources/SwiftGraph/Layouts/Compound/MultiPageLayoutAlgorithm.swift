@@ -13,7 +13,7 @@ public final class MultiPageLayoutAlgorithm: LayoutAlgorithm {
     public func applyLayout(_ graph: LayoutGraph) throws {
         try Task.checkCancellation()
         let a = Adjacency(graph)
-        let components = a.components()
+        let components = a.components(includingHierarchy: true)
         let slices = LayoutStageScope.slices(components.map { Double($0.count) })
         var pages: [LayoutGraph] = []
         defer { graph.routeStyle = sharedRouteStyle(pages) }

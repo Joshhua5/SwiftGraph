@@ -25,7 +25,12 @@ final class CorridorUsage {
         var high: Int32
 
         init(_ vertical: Bool, _ at: Float, _ low: Float, _ high: Float) {
-            func quantize(_ value: Float) -> Int32 { Int32(clamping: Int((value * 16).rounded())) }
+            func quantize(_ value: Float) -> Int32 {
+                let scaled = Double(value) * 16.0
+                guard scaled.isFinite else { return scaled.sign == .minus ? Int32.min : Int32.max }
+                let clamped = max(Double(Int32.min), min(Double(Int32.max), scaled.rounded()))
+                return Int32(clamped)
+            }
             self.vertical = vertical
             self.at = quantize(at)
             self.low = quantize(low)
@@ -129,13 +134,22 @@ final class CorridorUsage {
         }
     }
 
-    private func bucket(_ at: Float) -> Int { Int((at / spacing).rounded(.down)) }
+    private func bucket(_ at: Float) -> Int {
+        let scaled = (Double(at) / Double(spacing)).rounded(.down)
+        guard scaled.isFinite else { return scaled.sign == .minus ? Int.min : Int.max }
+        let clamped = max(Double(Int.min / 2), min(Double(Int.max / 2), scaled))
+        return Int(clamped)
+    }
 
     /// Recorded stretches of other bundles strictly inside `within` across the axis that overlap (`low`, `high`)
     /// along it, counted up to `limit`.
     private func nearby(_ axis: Int, _ low: Float, _ high: Float, within: (Float, Float), limit: Int) -> Int {
+        guard within.0 < within.1 else { return 0 }
+        let lo = bucket(within.0)
+        let hi = bucket(within.1)
+        guard lo <= hi else { return 0 }
         var count = 0
-        for b in bucket(within.0)...bucket(within.1) {
+        for b in lo...hi {
             guard let entries = buckets[axis][b] else { continue }
             for entry in entries
             where entry.bundle != current && entry.at > within.0 && entry.at < within.1 && entry.low < high - 1e-4

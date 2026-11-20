@@ -50,6 +50,8 @@ final class DirectedComponentRun {
                     target: $0.target.id,
                     sourcePort: $0.sourcePort,
                     targetPort: $0.targetPort,
+                    sourcePortCandidates: $0.sourcePortCandidates,
+                    targetPortCandidates: $0.targetPortCandidates,
                     index: plan.edgeIndex[required: $0]
                 )
             },

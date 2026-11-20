@@ -8,8 +8,8 @@ public struct InteractiveGraphCanvas: View {
     private var externalViewport: Binding<GraphViewport>?
 
     @State private var ownedViewport = GraphViewport()
-    @State private var dragStartPan: CGSize?
-    @State private var pinchStartZoom: CGFloat?
+    @GestureState private var dragDelta: CGSize = .zero
+    @GestureState private var pinchScale: CGFloat = 1
 
     private var viewportBinding: Binding<GraphViewport> {
         externalViewport ?? $ownedViewport
@@ -26,40 +26,45 @@ public struct InteractiveGraphCanvas: View {
     }
 
     public var body: some View {
-        let currentViewport = viewportBinding.wrappedValue
+        let base = viewportBinding.wrappedValue
+        let liveViewport = GraphViewport(
+            zoom: max(base.minZoom, min(base.maxZoom, base.zoom * pinchScale)),
+            pan: CGSize(
+                width: base.pan.width + dragDelta.width,
+                height: base.pan.height + dragDelta.height
+            ),
+            minZoom: base.minZoom,
+            maxZoom: base.maxZoom
+        )
         GraphCanvas(
             snapshot: snapshot,
-            viewport: currentViewport,
+            viewport: liveViewport,
             showLabels: showLabels
         )
         .contentShape(Rectangle())
         .gesture(
             DragGesture()
-                .onChanged { value in
-                    let basePan = dragStartPan ?? viewportBinding.wrappedValue.pan
-                    if dragStartPan == nil { dragStartPan = basePan }
-                    viewportBinding.wrappedValue.pan = CGSize(
-                        width: basePan.width + value.translation.width,
-                        height: basePan.height + value.translation.height
-                    )
+                .updating($dragDelta) { value, state, _ in
+                    state = value.translation
                 }
-                .onEnded { _ in
-                    dragStartPan = nil
+                .onEnded { value in
+                    viewportBinding.wrappedValue.pan = CGSize(
+                        width: viewportBinding.wrappedValue.pan.width + value.translation.width,
+                        height: viewportBinding.wrappedValue.pan.height + value.translation.height
+                    )
                 }
         )
-        .gesture(
+        .simultaneousGesture(
             MagnificationGesture()
-                .onChanged { value in
+                .updating($pinchScale) { value, state, _ in
+                    state = value
+                }
+                .onEnded { value in
                     let current = viewportBinding.wrappedValue
-                    let baseZoom = pinchStartZoom ?? current.zoom
-                    if pinchStartZoom == nil { pinchStartZoom = baseZoom }
                     viewportBinding.wrappedValue.zoom = max(
                         current.minZoom,
-                        min(current.maxZoom, baseZoom * value)
+                        min(current.maxZoom, current.zoom * value)
                     )
-                }
-                .onEnded { _ in
-                    pinchStartZoom = nil
                 }
         )
     }

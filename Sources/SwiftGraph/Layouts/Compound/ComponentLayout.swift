@@ -10,7 +10,7 @@ public final class ComponentLayout: LayoutAlgorithm {
     public func applyLayout(_ graph: LayoutGraph) throws {
         try Task.checkCancellation()
         let a = Adjacency(graph)
-        let components = a.components()
+        let components = a.components(includingHierarchy: true)
         if components.count == 1 {
             try coreLayout.applyLayout(graph)
             return

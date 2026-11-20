@@ -92,7 +92,7 @@ extension MetalForceSolver {
                 a.setBuffer(resources[2], offset: 0, index: 1)
                 a.setBuffer(resources[5], offset: 0, index: 2)
                 a.setBytes(&p, length: MemoryLayout<Parameters>.stride, index: 3)
-                a.dispatchThreads(
+                a.dispatchThreadgroups(
                     MTLSize(width: 1, height: 1, depth: 1),
                     threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1)
                 )
@@ -209,7 +209,7 @@ extension MetalForceSolver {
                         round: UInt32(step.round)
                     )
                     encoder.setBytes(&p, length: MemoryLayout<Parameters>.stride, index: 7)
-                    encoder.dispatchThreads(
+                    encoder.dispatchThreadgroups(
                         MTLSize(width: 1, height: 1, depth: 1),
                         threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1)
                     )

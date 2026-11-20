@@ -18,7 +18,7 @@ struct GraphExample: Identifiable, Sendable {
     /// Builds the graph and runs the layout pipeline away from the main actor, reporting its progress in order.
     @concurrent func render(
         backend: LayoutBackend = .cpu,
-        onProgress: @escaping @MainActor @Sendable (LayoutProgress) -> Void = { _ in }
+        onProgress: (@MainActor @Sendable (LayoutProgress) -> Void)? = nil
     ) async throws -> GraphSnapshot {
         try await GraphSnapshot.render(
             backend: backend,
@@ -29,23 +29,40 @@ struct GraphExample: Identifiable, Sendable {
     }
 
     /// Blocks until `render()` finishes. For previews only: the static preview snapshot is captured
-    /// before `.task` work completes. Safe because `render()` is `@concurrent` and never needs the caller's actor.
+    /// before `.task` work completes. Safe because `render()` is `@concurrent` and passes `onProgress: nil`.
     func renderSynchronously(
         backend: LayoutBackend = .cpu,
         timeout: TimeInterval = 3.5
     ) -> Result<GraphSnapshot, any Error> {
-        final class Box: @unchecked Sendable { var result: Result<GraphSnapshot, any Error>? }
+        final class Box: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value: Result<GraphSnapshot, any Error>?
+
+            func set(_ newValue: Result<GraphSnapshot, any Error>) {
+                lock.lock()
+                value = newValue
+                lock.unlock()
+            }
+
+            func get() -> Result<GraphSnapshot, any Error>? {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+        }
         let box = Box()
         let done = DispatchSemaphore(value: 0)
         let task = Task.detached {
-            do { box.result = .success(try await render(backend: backend)) } catch { box.result = .failure(error) }
+            do { box.set(.success(try await render(backend: backend, onProgress: nil))) } catch {
+                box.set(.failure(error))
+            }
             done.signal()
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {
             task.cancel()
             return .failure(CancellationError())
         }
-        return box.result ?? .failure(CancellationError())
+        return box.get() ?? .failure(CancellationError())
     }
 
     /// Renders multiple examples concurrently for contact-sheet previews.
@@ -54,27 +71,41 @@ struct GraphExample: Identifiable, Sendable {
         backend: LayoutBackend = .cpu,
         timeout: TimeInterval = 4.0
     ) -> [String: Result<GraphSnapshot, any Error>] {
-        final class Box: @unchecked Sendable { var results: [String: Result<GraphSnapshot, any Error>] = [:] }
+        final class Box: @unchecked Sendable {
+            private let lock = NSLock()
+            private var values: [String: Result<GraphSnapshot, any Error>] = [:]
+
+            func set(_ id: String, _ result: Result<GraphSnapshot, any Error>) {
+                lock.lock()
+                values[id] = result
+                lock.unlock()
+            }
+
+            func snapshot() -> [String: Result<GraphSnapshot, any Error>] {
+                lock.lock()
+                defer { lock.unlock() }
+                return values
+            }
+        }
         let box = Box()
         let done = DispatchSemaphore(value: 0)
         let task = Task.detached {
             await withTaskGroup(of: (String, Result<GraphSnapshot, any Error>).self) { group in
                 for example in examples {
                     group.addTask {
-                        do { return (example.id, .success(try await example.render(backend: backend))) } catch {
+                        do { return (example.id, .success(try await example.render(backend: backend, onProgress: nil))) }
+                        catch {
                             return (example.id, .failure(error))
                         }
                     }
                 }
-                var collected: [String: Result<GraphSnapshot, any Error>] = [:]
-                for await (id, result) in group { collected[id] = result }
-                box.results = collected
+                for await (id, result) in group { box.set(id, result) }
             }
             done.signal()
         }
         if done.wait(timeout: .now() + timeout) == .timedOut {
             task.cancel()
         }
-        return box.results
+        return box.snapshot()
     }
 }

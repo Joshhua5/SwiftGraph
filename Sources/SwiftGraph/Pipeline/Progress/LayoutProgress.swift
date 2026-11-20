@@ -26,6 +26,7 @@ public func withLayoutProgress<T>(
 }
 
 func withLayoutProgress<T>(_ sink: LayoutProgressSink, operation: () async throws -> T) async rethrows -> T {
+    defer { sink.invalidate() }
     let value = try await LayoutStageScope.$current.withValue(LayoutStageScope(sink: sink)) { try await operation() }
     sink.finish()
     return value

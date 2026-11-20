@@ -138,24 +138,37 @@ public struct DirectedLayoutOperation {
         // reserves the correct sides for reciprocal/cyclic links before measuring capacity.
         let outgoing = Dictionary(grouping: allEdges, by: \.source)
         var colors: [LayoutNode: Int] = [:]
-        func visit(_ node: LayoutNode) throws {
-            try Task.checkCancellation()
-            colors[node] = 1
-            let next = (outgoing[node] ?? [])
-                .sorted {
-                    $0.target.id == $1.target.id
-                        ? edgeIndex[required: $0] < edgeIndex[required: $1] : $0.target.id < $1.target.id
-                }
-            for edge in next where !feedback.contains(edge) && edge.source !== edge.target {
-                if colors[edge.target] == 1 {
-                    feedback.insert(edge)
-                } else if colors[edge.target] == nil {
-                    try visit(edge.target)
+        for seed in nodes.sorted(by: { $0.id < $1.id }) where colors[seed] == nil {
+            var stack: [(node: LayoutNode, next: [LayoutEdge], cursor: Int)] = []
+            func push(_ node: LayoutNode) {
+                colors[node] = 1
+                let next = (outgoing[node] ?? [])
+                    .filter { !feedback.contains($0) && $0.source !== $0.target }
+                    .sorted {
+                        $0.target.id == $1.target.id
+                            ? edgeIndex[required: $0] < edgeIndex[required: $1] : $0.target.id < $1.target.id
+                    }
+                stack.append((node, next, 0))
+            }
+            push(seed)
+            while !stack.isEmpty {
+                try Task.checkCancellation()
+                let top = stack.count - 1
+                if stack[top].cursor < stack[top].next.count {
+                    let edge = stack[top].next[stack[top].cursor]
+                    stack[top].cursor += 1
+                    guard !feedback.contains(edge) else { continue }
+                    if colors[edge.target] == 1 {
+                        feedback.insert(edge)
+                    } else if colors[edge.target] == nil {
+                        push(edge.target)
+                    }
+                } else {
+                    colors[stack[top].node] = 2
+                    stack.removeLast()
                 }
             }
-            colors[node] = 2
         }
-        for node in nodes.sorted(by: { $0.id < $1.id }) where colors[node] == nil { try visit(node) }
         // A fresh layout ranks feedback edges as reversed edges and routes them between the ranks, from the
         // source's near side to the target's, unless reversing one would close a cycle (a caller-supplied
         // feedback set need not break every cycle). Every other mode keeps feedback in lanes above the drawing.

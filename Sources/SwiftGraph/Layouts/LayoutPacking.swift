@@ -50,9 +50,9 @@ func fittedCirclePlacement(_ bounds: [Rect], minimum: Float) -> (radius: Float, 
         }
         return (fits, angles.map { Float($0) })
     }
-    var low = lower
-    var high = max(1, lower)
-    while !placement(Double(Float(high).nextUp)).fits { high *= 2 }
+    var low = lower.isFinite ? lower : 0
+    var high = max(1, low)
+    while high.isFinite && Float(high).isFinite && !placement(Double(Float(high).nextUp)).fits { high *= 2 }
     for _ in 0..<48 {
         let mid = (low + high) / 2
         if placement(Double(Float(mid).nextUp)).fits { high = mid } else { low = mid }
@@ -168,8 +168,8 @@ func nearestClearOffset(_ rect: Rect, avoiding blocked: [Rect]) throws -> Point?
     let index = QuadTree<Int>(bounds: blocked.dropFirst().reduce(first) { $0.union($1) }.inflated(by: 1))
     for (i, r) in blocked.enumerated() { index.insert(bounds: r, item: i) }
     for (tried, offset) in candidates.enumerated() {
-        if tried % 4096 == 0 { try Task.checkCancellation() }
-        if index.query(rect.translated(by: offset)).isEmpty { return offset }
+        if tried % 4096 == 0 { try OrganicCandidateRunner.checkCancellation() }
+        if !index.contains(intersecting: rect.translated(by: offset), where: { _, _ in true }) { return offset }
     }
     return nil
 }

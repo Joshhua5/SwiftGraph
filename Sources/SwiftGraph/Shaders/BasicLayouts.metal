@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+#pragma clang fp contract(off)
 struct Parameters { uint count, orderCount, mode, stage, start, end, padding0, padding1; };
 float2 center(float4 r) { return r.xy + r.zw * 0.5f; }
 bool intersects(float4 a, float4 b) { return a.x < b.x+b.z && a.x+a.z > b.x && a.y < b.y+b.w && a.y+a.w > b.y; }
@@ -137,13 +138,17 @@ kernel void orderedPlacement(device const float4* input [[buffer(0)]], device fl
                              side==2?float2(0,area.y-start.y-start.w-gap):float2(0,area.y+area.w-start.y+gap);
                 if((flags[i]&1)==0) for(uint step=0;step<=p.count;step++) {
                     uint hit=p.count;
-                    for(uint k=0;k<p.count;k++) if(k!=i && (flags[k]&1)==0 && intersects(inflate(float4(start.xy+move,start.zw),gap-1e-6f),output[k])) { hit=k; break; }
+                    float4 moved=float4(start.xy+move,start.zw);
+                    for(uint k=0;k<p.count;k++) if(k!=i && (flags[k]&1)==0) {
+                        float tol=max(1e-6f,spacingTolerance(moved,output[k],gap));
+                        if(intersects(inflate(moved,gap-tol),output[k])) { hit=k; break; }
+                    }
                     if(hit==p.count) break;
                     float4 other=output[hit];
-                    if(side==0) move.x=other.x-gap-start.x-start.z;
-                    else if(side==1) move.x=other.x+other.z+gap-start.x;
-                    else if(side==2) move.y=other.y-gap-start.y-start.w;
-                    else move.y=other.y+other.w+gap-start.y;
+                    if(side==0) move.x=min(nextafter(move.x,-INFINITY),other.x-gap-start.x-start.z);
+                    else if(side==1) move.x=max(nextafter(move.x,INFINITY),other.x+other.z+gap-start.x);
+                    else if(side==2) move.y=min(nextafter(move.y,-INFINITY),other.y-gap-start.y-start.w);
+                    else move.y=max(nextafter(move.y,INFINITY),other.y+other.w+gap-start.y);
                 }
                 float d=abs(move.x)+abs(move.y); if(d<distance) { distance=d; best=move; }
             }

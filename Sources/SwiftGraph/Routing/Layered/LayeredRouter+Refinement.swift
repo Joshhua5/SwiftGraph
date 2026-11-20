@@ -117,6 +117,7 @@ extension LayeredRouter {
                 let end = original.last!
                 let u = original[1] - start
                 let v = original[original.count - 2] - end
+                guard u.length > DirectedGeometry.epsilon, v.length > DirectedGeometry.epsilon else { continue }
                 let escape = start + u / u.length * min(clearance, u.length)
                 let entry = end + v / v.length * min(clearance, v.length)
                 var best = original

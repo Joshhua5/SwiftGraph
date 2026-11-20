@@ -76,12 +76,17 @@ final class RoutingCompute: @unchecked Sendable {
     // Outward rounding makes rejection safe even at huge absolute coordinates. Accepted candidates
     // receive the original predicate, preserving boundary and ordered-search decisions exactly.
     private func box(_ r: Rect) throws -> SIMD4<Float> {
-        let values = [
-            min(r.left, r.right).nextDown, min(r.top, r.bottom).nextDown, max(r.left, r.right).nextUp,
-            max(r.top, r.bottom).nextUp,
-        ]
-        guard values.allSatisfy(\.isFinite) else { throw LayoutExecutionError.precisionLimit }
-        return SIMD4(values[0], values[1], values[2], values[3])
+        guard r.x.isFinite && r.y.isFinite && r.width.isFinite && r.height.isFinite
+            && r.right.isFinite && r.bottom.isFinite
+        else { throw LayoutExecutionError.precisionLimit }
+        let x0 = min(r.left, r.right).nextDown
+        let y0 = min(r.top, r.bottom).nextDown
+        let x1 = max(r.left, r.right).nextUp
+        let y1 = max(r.top, r.bottom).nextUp
+        guard x0.isFinite && y0.isFinite && x1.isFinite && y1.isFinite else {
+            throw LayoutExecutionError.precisionLimit
+        }
+        return SIMD4(x0, y0, x1, y1)
     }
 
     private func fallback(_ note: String) { if !fallbacks.contains(note) { fallbacks.append(note) } }
@@ -138,7 +143,7 @@ final class RoutingCompute: @unchecked Sendable {
         let step = max(1, Self.maximumElements / max(1, obstacles.count))
         for start in stride(from: 0, to: segments.count, by: step) {
             let part = segments[start..<min(segments.count, start + step)]
-            let handled = withCandidateBuffer(part.map { Self.bounds($0.0, $0.1) }, obstacles) { flags in
+            let handled: Void? = withCandidateBuffer(part.map { Self.bounds($0.0, $0.1) }, obstacles) { flags in
                 let obsCount = obstacles.count
                 for (s, segment) in part.enumerated() {
                     let rowBase = s * obsCount
@@ -315,9 +320,19 @@ final class RoutingCompute: @unchecked Sendable {
         do {
             try Self.checkCancellation()
             let origin = a[0]
-            let extent = (a + b)
-                .reduce(offsets.map(abs).max() ?? 0) { max($0, max(abs($1.x - origin.x), abs($1.y - origin.y))) }
-            guard extent.isFinite, extent.ulp * 32 <= tolerance else { throw LayoutExecutionError.precisionLimit }
+            guard origin.x.isFinite && origin.y.isFinite,
+                a.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
+                b.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
+                offsets.allSatisfy(\.isFinite)
+            else { throw LayoutExecutionError.precisionLimit }
+            var extent: Float = 0
+            for offset in offsets { extent = max(extent, abs(offset)) }
+            for point in a { extent = max(extent, max(abs(point.x - origin.x), abs(point.y - origin.y))) }
+            for point in b { extent = max(extent, max(abs(point.x - origin.x), abs(point.y - origin.y))) }
+            let scale = max(extent, max(abs(origin.x), abs(origin.y)))
+            guard extent.isFinite, scale.isFinite, extent.ulp * 32 <= tolerance else {
+                throw LayoutExecutionError.precisionLimit
+            }
             let aa = a.map { SIMD2($0.x - origin.x, $0.y - origin.y) }
             let bb = b.map { SIMD2($0.x - origin.x, $0.y - origin.y) }
             return try dispatchBlend(aa, bb, offsets, function: function)
@@ -335,7 +350,14 @@ final class RoutingCompute: @unchecked Sendable {
         do {
             try Self.checkCancellation()
             let origin = a[0]
-            let extent = (a + b).reduce(Float(0)) { max($0, max(abs($1.x - origin.x), abs($1.y - origin.y))) }
+            guard origin.x.isFinite && origin.y.isFinite,
+                a.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
+                b.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
+                weights.allSatisfy(\.isFinite)
+            else { throw LayoutExecutionError.precisionLimit }
+            var extent: Float = 0
+            for point in a { extent = max(extent, max(abs(point.x - origin.x), abs(point.y - origin.y))) }
+            for point in b { extent = max(extent, max(abs(point.x - origin.x), abs(point.y - origin.y))) }
             guard extent.isFinite, extent.ulp * 16 <= tolerance else { throw LayoutExecutionError.precisionLimit }
             let aa = a.map { SIMD2($0.x - origin.x, $0.y - origin.y) }
             let bb = b.map { SIMD2($0.x - origin.x, $0.y - origin.y) }

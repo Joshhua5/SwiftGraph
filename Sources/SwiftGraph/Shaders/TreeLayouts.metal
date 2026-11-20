@@ -10,13 +10,32 @@ kernel void orderedPlacement(device const float4* input [[buffer(0)]], device fl
     if(tid!=0) return;
     if(p.stage==0) scratch[p.count]=float4(0);
     if(p.mode==0) {
+        // Precompute per-depth maximum heights and cumulative level y offsets once in O(N)
+        // instead of rescanning all nodes per depth on a single GPU thread.
+        if(p.stage==0) {
+            int maxDepth=0;
+            for(uint j=0;j<p.count;j++) {
+                scratch[j].x=0;
+                if((flags[j]&8)!=0 && records[j].x>maxDepth) maxDepth=records[j].x;
+            }
+            for(uint j=0;j<p.count;j++) {
+                if((flags[j]&8)!=0) {
+                    int d=records[j].x;
+                    if(d>=0 && uint(d)<p.count) scratch[uint(d)].x=max(scratch[uint(d)].x,input[j].w);
+                }
+            }
+            float acc=0;
+            uint limit=min(p.count, uint(maxDepth+1));
+            for(uint d=0;d<limit;d++) {
+                float h=scratch[d].x;
+                scratch[d].y=acc;
+                acc+=h+s[1];
+            }
+        }
         float cursor=scratch[p.count].x;
         for(uint k=p.start;k<p.end;k++) {
-            uint i=order[k]; int depth=records[i].x; float y=0;
-            for(int d=0;d<depth;d++) {
-                float height=0; for(uint j=0;j<p.count;j++) if(records[j].x==d && (flags[j]&8)!=0) height=max(height,input[j].w);
-                y+=height+s[1];
-            }
+            uint i=order[k]; int depth=records[i].x;
+            float y=(depth>=0 && uint(depth)<p.count) ? scratch[uint(depth)].y : 0;
             output[i].y=y;
             if(offsets[i+1]>offsets[i]) {
                 uint first=children[offsets[i]],last=children[offsets[i+1]-1];

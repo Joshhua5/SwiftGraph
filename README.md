@@ -73,13 +73,13 @@ try await LayoutBuilder.create(graph)
 
 Metal execution uses completion handlers, cached pipelines and pooled buffers. Graph objects remain on their owning task/actor; only Sendable geometry snapshots cross to the executor. Cancellation and edits made during a suspended operation discard its result. Fixed and unselected organic nodes preserve their exact coordinates, and bundling preserves endpoint coordinates and self-loop paths.
 
-`.metal` reports missing hardware or unsuitable Float precision. `.automatic` uses configurable size/iteration heuristics and can fall back to CPU; unexpected GPU errors still propagate. Inspect `LayoutBuilder.lastExecutionMetrics` or an operation’s `lastMetrics` for the selected backend, CPU/Metal stages and timings. `LayoutExecutor.statistics()` reports resource reuse. Metal arithmetic uses Float or split Float components with exact CPU refinement where required; numerical results can differ from CPU Double results.
+`.metal` reports missing hardware or unsuitable Float precision. `.automatic` uses configurable size/iteration heuristics and can fall back to CPU; unexpected GPU errors still propagate. Inspect `LayoutBuilder.lastExecutionMetrics` or an operation’s `lastMetrics` for the selected backend, CPU/Metal stages and timings. `LayoutExecutor.statistics()` reports resource reuse. Metal arithmetic uses Float or split Float components with exact CPU refinement where required; numerical results can differ slightly from CPU results.
 
 See [Metal usage, guarantees and limits](docs/METAL.md). The older `AcceleratedOrganicLayoutAlgorithm` remains a synchronous benchmark API; use the integrated operations above in applications.
 
 ## Graph model
 
-- `Point`, `Size`, and `Rect` are `Hashable`, `Codable`, `Sendable` values using `Double` coordinates.
+- `Point`, `Size`, and `Rect` are `Hashable`, `Codable`, `Sendable` values using `Float` coordinates (with `Double` convenience overloads).
 - `LayoutNode`, `LayoutEdge`, and `LayoutGraph` have reference semantics. Node equality and hashing use object identity, independent of the string ID.
 - `x` and `y` are the **top-left** corner. Setting `center` preserves the node's size.
 - `data: Any?` belongs to the caller. Algorithms never replace it. Analysis results and flags use `metadata: [String: Any]` and `GraphMetadataKeys`.

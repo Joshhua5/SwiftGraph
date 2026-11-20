@@ -18,8 +18,10 @@ final class LayoutStageScope: Sendable {
 
     private init(parent: LayoutStageScope, name: String, from: Double, to: Double) {
         let width = parent.upper - parent.lower
-        let start = min(max(from, 0), 1)
-        let end = min(max(to, start), 1)
+        let safeFrom = from.isFinite ? from : 0
+        let safeTo = to.isFinite ? to : safeFrom
+        let start = min(max(safeFrom, 0), 1)
+        let end = min(max(safeTo, start), 1)
         sink = parent.sink
         stages = parent.stages + [name]
         lower = parent.lower + width * start
@@ -197,11 +199,12 @@ final class LayoutStageScope: Sendable {
 
     /// Normalized cumulative `(from, to)` ranges for weighted sibling stages.
     static func slices(_ weights: [Double]) -> [(from: Double, to: Double)] {
-        let total = weights.reduce(0) { $0 + max(0, $1) }
-        guard total > 0 else { return weights.indices.map { _ in (0, 1) } }
+        let clamped = weights.map { $0.isFinite ? max(0, $0) : 0 }
+        let total = clamped.reduce(0, +)
+        guard total > 0, total.isFinite else { return weights.indices.map { _ in (0, 1) } }
         var start = 0.0
-        return weights.map { weight in
-            let end = start + max(0, weight) / total
+        return clamped.map { weight in
+            let end = start + weight / total
             defer { start = end }
             return (start, end)
         }
@@ -308,5 +311,13 @@ final class LayoutProgressSink: @unchecked Sendable {
         finished = true
         reportedScope = nil
         handler(LayoutProgress(stages: [], fraction: 1))
+    }
+
+    /// Breaks the strong reference to `reportedScope` and suppresses late reports on abnormal exit.
+    func invalidate() {
+        lock.lock()
+        defer { lock.unlock() }
+        finished = true
+        reportedScope = nil
     }
 }

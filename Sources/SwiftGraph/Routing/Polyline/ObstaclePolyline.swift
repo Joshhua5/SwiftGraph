@@ -182,7 +182,7 @@ enum ObstaclePolyline {
                                 Bend(corner: path[$0], toward: path[$0 - 1] - path[$0], away: path[$0 + 1] - path[$0])
                             }
                         guard fan > 0, path.count > 2 else { return (path, level, bends) }
-                        return (spread(path, corners, edge, routed, gap: level, step: fan), level, bends)
+                        return (spread(path, corners, edge, routed, ends: ends, gap: level, step: fan), level, bends)
                     }
                     included.formUnion(more)
                 }
@@ -199,6 +199,7 @@ enum ObstaclePolyline {
             _ corners: [Point: [Bend]],
             _ edge: LayoutEdge,
             _ routed: SegmentIndex?,
+            ends: [Rect],
             gap: Float,
             step: Float
         ) -> [Point] {
@@ -223,11 +224,15 @@ enum ObstaclePolyline {
                 for n in stride(from: min(count, 4), through: 1, by: -1) {
                     var trial = path
                     trial[k] = corner + outward * (step * Float(n))
-                    if relevant(ObstaclePolyline.bounds(trial).inflated(by: gap), edge, start, end)
-                        .allSatisfy({ i in
-                            let probe = ObstaclePolyline.probe(rects[i], start, end, gap, straight: true)
-                            return !zip(trial, trial.dropFirst()).contains { probe.intersectsLine($0, $1) }
-                        }) && crossings(trial) <= crossed
+                    let clearOfEnds = !ends.contains { endRect in
+                        zip(trial, trial.dropFirst()).contains { endRect.intersectsLine($0, $1) }
+                    }
+                    if clearOfEnds
+                        && relevant(ObstaclePolyline.bounds(trial).inflated(by: gap), edge, start, end)
+                            .allSatisfy({ i in
+                                let probe = ObstaclePolyline.probe(rects[i], start, end, gap, straight: true)
+                                return !zip(trial, trial.dropFirst()).contains { probe.intersectsLine($0, $1) }
+                            }) && crossings(trial) <= crossed
                     {
                         path = trial
                         break

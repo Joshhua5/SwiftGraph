@@ -1,13 +1,13 @@
 import GraphLayoutGallery
 import SwiftUI
 
-#if canImport(AppKit)
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
 import AppKit
 #endif
 
 @main
 struct GraphLayoutPreviewsApp: App {
-    #if canImport(AppKit)
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
 
     init() {
         // A SwiftPM executable has no Info.plist, so promote it to a regular foreground app.

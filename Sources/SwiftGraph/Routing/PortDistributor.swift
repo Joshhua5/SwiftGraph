@@ -159,8 +159,10 @@ public final class PortDistributor: EdgeRouter, RouteFinisher {
                 let p = end.start ? end.edge.path : Array(end.edge.path.reversed())
                 guard p.count >= 2 else { continue }
                 let here = Self.along(p[0], k.side)
-                guard here < low + 3.2 || here > high - 3.2 else { continue }
-                let clamp = min(max(here, low + min(margin, 4.0)), high - min(margin, 4.0))
+                let cornerInset = min(margin, 4.0, (high - low) / 2)
+                let trigger = min(3.2, cornerInset)
+                guard here < low + trigger || here > high - trigger else { continue }
+                let clamp = min(max(here, low + cornerInset), high - cornerInset)
                 let old = end.edge.path
                 let before = scene.count(of: end.edge)
                 if let moved = candidate(
